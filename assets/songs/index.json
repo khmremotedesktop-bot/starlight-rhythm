@@ -1,0 +1,67 @@
+[
+ {
+  "id": "three-beats-for-the-reveal",
+  "title": "Three Beats for the Reveal",
+  "titleKo": "세 번의 박자, 그리고 공개",
+  "bpm": 149.99,
+  "duration": 171.416,
+  "preview": 85.322,
+  "levels": {
+   "easy": 4,
+   "normal": 7,
+   "hard": 12
+  }
+ },
+ {
+  "id": "the-illusionists-flourish",
+  "title": "The Illusionist's Flourish",
+  "titleKo": "마술사의 손짓",
+  "bpm": 149.99,
+  "duration": 177.711,
+  "preview": 149.739,
+  "levels": {
+   "easy": 4,
+   "normal": 7,
+   "hard": 12
+  }
+ },
+ {
+  "id": "smoke-and-mirrors",
+  "title": "Smoke and Mirrors",
+  "titleKo": "연기와 거울",
+  "bpm": 150.0,
+  "duration": 179.853,
+  "preview": 149.732,
+  "levels": {
+   "easy": 4,
+   "normal": 7,
+   "hard": 13
+  }
+ },
+ {
+  "id": "seven-cards-down",
+  "title": "Seven Cards Down",
+  "titleKo": "일곱 장의 카드",
+  "bpm": 149.99,
+  "duration": 177.398,
+  "preview": 87.313,
+  "levels": {
+   "easy": 4,
+   "normal": 7,
+   "hard": 13
+  }
+ },
+ {
+  "id": "the-final-vanishing",
+  "title": "The Final Vanishing",
+  "titleKo": "마지막 사라짐",
+  "bpm": 150.0,
+  "duration": 177.189,
+  "preview": 147.324,
+  "levels": {
+   "easy": 4,
+   "normal": 7,
+   "hard": 12
+  }
+ }
+]
