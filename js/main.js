@@ -20,7 +20,7 @@ const ICONS = {
   'the-final-vanishing': '✨',
 };
 const DIFF_KO = { easy: '쉬움', normal: '보통', hard: '어려움' };
-const DEFAULTS = { speed: 5, offset: 0, bright: 45, hitSound: true, showKeys: true, low: false, bg: 'nebula-sea', song: 0, diff: 'normal', mode: 'short' };
+const DEFAULTS = { speed: 5, offset: 0, bright: 45, hitSound: true, showKeys: true, low: false, bg: 'nebula-sea', song: 0, diff: 'normal', mode: 'short', visualLead: 30 };
 
 const settings = Object.assign({}, DEFAULTS, safeJSON(localStorage.getItem('slr.settings')));
 const qs = new URLSearchParams(location.search);
@@ -130,10 +130,10 @@ function renderPanel() {
   $('spMeta').textContent = `BPM ${Math.round(s.bpm)}  ·  ${fmtTime(lenOf(s))}`;
   const modes = $('modes');
   modes.innerHTML = '';
-  for (const [m, label] of [['short', '숏'], ['full', '롱']]) {
+  for (const [m, label] of [['short', '숏 버전'], ['full', '롱 버전']]) {
     const el = document.createElement('button');
     el.className = 'mode' + (m === settings.mode ? ' sel' : '');
-    el.innerHTML = `${label} <small>${fmtTime(lenOf(s, m))}</small>`;
+    el.innerHTML = `<b>${label}</b><small>${fmtTime(lenOf(s, m))}</small>`;
     el.onclick = () => { settings.mode = m; saveSettings(); audio.blip(m === 'short' ? 700 : 520); renderPanel(); renderSongList(); };
     modes.appendChild(el);
   }
@@ -325,11 +325,13 @@ $('btnSettings').onclick = () => { syncSettingsUI(); $('mSet').classList.add('sh
 function syncSettingsUI() {
   $('sSpeed').value = settings.speed; $('vSpeed').textContent = Number(settings.speed).toFixed(1);
   $('sOffset').value = settings.offset; $('vOffset').textContent = (settings.offset > 0 ? '+' : '') + settings.offset + 'ms';
+  $('sVis').value = settings.visualLead; $('vVis').textContent = (settings.visualLead > 0 ? '+' : '') + settings.visualLead + 'ms';
   $('sDim').value = settings.bright; $('vDim').textContent = settings.bright + '%';
   $('cHit').checked = settings.hitSound; $('cKeys').checked = settings.showKeys; $('cLow').checked = settings.low;
 }
 $('sSpeed').oninput = (e) => { settings.speed = Number(e.target.value); saveSettings(); syncSettingsUI(); };
 $('sOffset').oninput = (e) => { settings.offset = Number(e.target.value); saveSettings(); syncSettingsUI(); };
+$('sVis').oninput = (e) => { settings.visualLead = Number(e.target.value); saveSettings(); syncSettingsUI(); };
 $('sDim').oninput = (e) => { settings.bright = Number(e.target.value); saveSettings(); syncSettingsUI(); applyBg(); };
 $('cHit').onchange = (e) => { settings.hitSound = e.target.checked; saveSettings(); };
 $('cKeys').onchange = (e) => { settings.showKeys = e.target.checked; saveSettings(); };

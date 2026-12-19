@@ -1,16 +1,16 @@
 // 게임 본체: 시간 계산, 판정, 그리기
 import { audio } from './audio.js';
-import { glowSprite, sparkleSprite, hexA } from './fx.js';
+import { glowSprite, sparkleSprite, hexA, GALAXY_COLORS } from './fx.js';
 
 export const LANE_COLORS = ['#5fe6ff', '#ff7ad9', '#ff7ad9', '#5fe6ff'];
 const CHORD_COLOR = '#ffd86b';
 const FEVER_COLOR = '#ffe39a';
 // 판정 범위 (초)
-const WIN = { perfect: 0.045, great: 0.09, good: 0.135, early: 0.18 };
+const WIN = { perfect: 0.07, great: 0.115, good: 0.155, early: 0.19 };
 const BASE = { perfect: 1000, great: 700, good: 300, miss: 0 };
 const ACC = { perfect: 1, great: 0.7, good: 0.3, miss: 0 };
 const MAX_MISS = 10;
-const FEVER_TIME = 10;
+const FEVER_TIME = 15;
 const LEAD = 2.4;
 const KEY_LABEL = ['D', 'F', 'J', 'K'];
 export const KEYMAP = { KeyD: 0, KeyF: 1, KeyJ: 2, KeyK: 3, KeyS: 0, KeyL: 3 };
@@ -222,7 +222,14 @@ export class Game {
       const x = (this.xAt(lane, this.judgeY) + this.xAt(lane + 1, this.judgeY)) / 2;
       const color = this.fever ? FEVER_COLOR : note && note.chord ? CHORD_COLOR : LANE_COLORS[lane];
       const power = kind === 'perfect' ? 1.5 : kind === 'great' ? 1 : 0.6;
-      this.fx.burst(x, this.judgeY, color, power, this.bottomW / 800);
+      const sc = this.bottomW / 800;
+      if (this.fever) {
+        this.fx.burst(x, this.judgeY, GALAXY_COLORS, power, sc * 1.15);
+        const n = kind === 'perfect' ? 2 : 1;
+        for (let i = 0; i < n; i++) this.fx.risingStar(x, this.judgeY, sc);
+      } else {
+        this.fx.burst(x, this.judgeY, color, power, sc);
+      }
       this.laneFlash[lane] = 1;
       this.laneColor[lane] = color;
       if (this.settings.hitSound && !isTail) audio.hit(lane, kind !== 'good');
@@ -249,7 +256,9 @@ export class Game {
     restartAnim(d.flash, 'go');
     restartAnim(d.feverBanner, 'go');
     audio.swoosh();
-    for (let i = 0; i < 12; i++) this.fx.meteor(true);
+    for (let i = 0; i < 16; i++) this.fx.meteor(true);
+    for (let i = 0; i < 4; i++) setTimeout(() => this.fx.firework(this.W * (0.15 + Math.random() * 0.7), this.H * (0.1 + Math.random() * 0.3), Math.min(this.W, this.H) / 700), 250 + i * 180);
+    this.lastBeat = null;
   }
 
   endFeverDom() {
@@ -338,7 +347,19 @@ export class Game {
       if (this.fever) {
         this.feverLeft -= dt;
         this.setGauge((this.feverLeft / FEVER_TIME) * 100);
-        if (this.feverLeft <= 0) { this.fever = false; this.endFeverDom(); this.setGauge(0); }
+        // 마디마다 하늘에서 별 불꽃
+        const beat = Math.floor((t - this.offsetBeat) / this.period);
+        if (this.lastBeat !== null && beat !== this.lastBeat && ((beat % 4) + 4) % 4 === 0) {
+          const sc = Math.min(this.W, this.H) / 700;
+          this.fx.firework(this.W * (0.1 + Math.random() * 0.8), this.H * (0.08 + Math.random() * 0.3), sc);
+          if (!this.settings.low) this.fx.firework(this.W * (0.1 + Math.random() * 0.8), this.H * (0.08 + Math.random() * 0.3), sc * 0.8);
+        }
+        this.lastBeat = beat;
+        if (this.feverLeft <= 0) {
+          this.fever = false; this.endFeverDom(); this.setGauge(0);
+          const sc = this.bottomW / 800;
+          for (let l = 0; l < 4; l++) this.fx.burst((this.xAt(l, this.judgeY) + this.xAt(l + 1, this.judgeY)) / 2, this.judgeY, GALAXY_COLORS, 1.6, sc);
+        }
       }
       if (!this.failed && t > this.lastEnd + 1.6 && this.laneIdx.every((k, l) => k >= this.lanes[l].length)) {
         this.finished = true;
@@ -390,7 +411,8 @@ export class Game {
   draw(now) {
     if (!this.active && !this.finished) return;
     const g = this.g;
-    const t = this.t ?? -LEAD;
+    // 화면 싱크: 그린 화면이 실제로 보이기까지 걸리는 시간만큼 앞당겨 그림
+    const t = (this.t ?? -LEAD) + (this.settings.visualLead || 0) / 1000;
     const { judgeY, topY, cx, W, H } = this;
     const speed = this.settings.speed;
     const T = 6.5 / speed;
@@ -400,6 +422,7 @@ export class Game {
 
     // 워프 (은하수 진입 순간)
     if (this.warp > 0) this.drawWarp(g, this.warp);
+    if (fever) this.drawFeverAura(g, t, v, pulse);
 
     // 길 바탕
     const xl0 = this.xAt(0, topY), xr0 = this.xAt(4, topY);
@@ -497,6 +520,40 @@ export class Game {
     }
   }
 
+  // 은하수 모드: 화면 가장자리 빛 + 레일을 타고 내려오는 별빛
+  drawFeverAura(g, t, v, pulse) {
+    const { W, H, D } = this;
+    const beat = Math.floor((t - this.offsetBeat) / this.period);
+    const col = GALAXY_COLORS[((beat % 3) + 3) % 3];
+    const fadeIn = Math.min(1, (FEVER_TIME - this.feverLeft) * 2);
+    const fadeOut = Math.min(1, this.feverLeft * 1.5);
+    const k = fadeIn * fadeOut;
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    const gl = glowSprite(col, 128);
+    g.globalAlpha = (0.22 + pulse * 0.4) * k;
+    g.drawImage(gl, -W * 0.22, -H * 0.2, W * 0.44, H * 1.4);
+    g.drawImage(gl, W - W * 0.22, -H * 0.2, W * 0.44, H * 1.4);
+    const top = glowSprite('#ffe39a', 128);
+    g.globalAlpha = (0.12 + pulse * 0.2) * k;
+    g.drawImage(top, W * 0.1, -H * 0.35, W * 0.8, H * 0.6);
+    // 레일 별빛
+    const sp = sparkleSprite('#fff4c8', 64);
+    const N = this.settings.low ? 6 : 12;
+    for (const edge of [0, 4]) {
+      for (let i = 0; i < N; i++) {
+        const f = (i / N + t * 0.9) % 1;
+        const d = D * (1 - f);
+        const y = this.yAt(d);
+        const x = this.xAt(edge, y);
+        const s = 10 + 26 * f;
+        g.globalAlpha = Math.min(1, f * 2) * k;
+        g.drawImage(sp, x - s / 2, y - s / 2, s, s);
+      }
+    }
+    g.restore();
+  }
+
   drawWarp(g, k) {
     const { cx, W, H } = this;
     const oy = H * 0.3;
@@ -550,8 +607,9 @@ export class Game {
   }
 
   noteQuad(lane, d, inset) {
-    const y1 = this.yAt(d);
-    const y0 = this.yAt(d + this.ND);
+    // 노트 가운데가 박자 시각에 판정선 한가운데 오도록
+    const y1 = this.yAt(d - this.ND / 2);
+    const y0 = this.yAt(d + this.ND / 2);
     const w1 = this.wAt(y1) / 4, w0 = this.wAt(y0) / 4;
     return {
       y0, y1,
@@ -573,7 +631,7 @@ export class Game {
       if (arr.every((n) => n.state !== 0)) continue;
       const d = (n0.t - t) * v;
       if (d > D || d < 0) continue;
-      const y = this.yAt(d + this.ND / 2);
+      const y = this.yAt(d);
       const lanes = arr.map((n) => n.lane).sort();
       const xa = (this.xAt(lanes[0], y) + this.xAt(lanes[0] + 1, y)) / 2;
       const xb = (this.xAt(lanes[lanes.length - 1], y) + this.xAt(lanes[lanes.length - 1] + 1, y)) / 2;
@@ -697,7 +755,15 @@ export class Game {
       g.fillText('COMBO', cx, y - base * 0.07);
       g.globalAlpha = 1;
       g.font = `900 ${Math.round(base * 0.1 * s)}px Orbitron, sans-serif`;
-      g.fillStyle = '#ffffff';
+      if (this.fever) {
+        const tw = g.measureText(String(this.combo)).width;
+        const grd = g.createLinearGradient(cx - tw / 2, 0, cx + tw / 2, 0);
+        const sh = (performance.now() / 900) % 1;
+        grd.addColorStop(0, '#9ff3ff');
+        grd.addColorStop(Math.min(0.9, 0.1 + sh * 0.8), '#ffffff');
+        grd.addColorStop(1, '#ffb8ef');
+        g.fillStyle = grd;
+      } else g.fillStyle = '#ffffff';
       g.fillText(String(this.combo), cx, y);
       g.restore();
     }
