@@ -185,6 +185,14 @@ export const audio = {
     } catch (e) { /* ignore */ }
   },
 
+  // 정해진 시각부터 소리를 줄이고 멈춤 (숏 버전 끝)
+  scheduleFade(src, when, sec) {
+    const gn = this.music.gain;
+    gn.setValueAtTime(1, when);
+    gn.linearRampToValueAtTime(0, when + sec);
+    try { src.stop(when + sec + 0.05); } catch (e) { /* ignore */ }
+  },
+
   fadeOut(src, sec = 0.6) {
     if (!src || !this.ctx) return;
     const t = this.ctx.currentTime;

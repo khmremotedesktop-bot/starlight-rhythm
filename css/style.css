@@ -76,6 +76,10 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .sp-title { font-family: var(--en); font-weight: 900; font-size: clamp(20px, 3.6vmin, 38px); text-align: center; line-height: 1.15; }
 .sp-ko { font-size: clamp(16px, 2.6vmin, 26px); opacity: .8; }
 .sp-meta { font-family: var(--en); font-size: clamp(12px, 1.8vmin, 16px); opacity: .6; letter-spacing: .12em; }
+.modes { display: flex; padding: 4px; border-radius: 99px; background: rgba(255,255,255,.07); border: 1px solid var(--line); z-index: 1; margin-top: .6vh; }
+.mode { padding: .5em 1.5em; border-radius: 99px; font-size: clamp(17px, 2.7vmin, 24px); opacity: .65; transition: all .2s; }
+.mode small { font-family: var(--en); font-size: .7em; opacity: .8; margin-left: 4px; }
+.mode.sel { opacity: 1; background: linear-gradient(90deg, rgba(95,230,255,.35), rgba(255,122,217,.35)); box-shadow: 0 0 14px rgba(160, 140, 255, .45); }
 .diffs { display: flex; gap: 10px; margin-top: 1vh; z-index: 1; }
 .diff { padding: .6em 1em; border-radius: 14px; border: 2px solid rgba(255,255,255,.18); background: rgba(255,255,255,.05); min-width: 6.4em; text-align: center; font-size: clamp(15px, 2.2vmin, 21px); transition: all .2s; }
 .diff b { display: block; font-family: var(--en); font-size: 1.25em; margin-top: 2px; }

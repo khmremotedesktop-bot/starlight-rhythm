@@ -266,6 +266,25 @@ def preview_start(A):
     return round(A["phase"] + round((t - A["phase"]) / bar) * bar, 3)
 
 
+def short_end(A, lo=72.0, hi=92.0):
+    """숏 버전 끝나는 곳: 72~92초 사이 4마디 경계 중 소리가 가장 크게 잦아드는 곳."""
+    bar = A["period"] * 4
+    rms = A["rms"]
+    best, best_t = -1, None
+    k = int(np.ceil((lo - A["phase"]) / (bar * 4)))
+    while True:
+        t = A["phase"] + k * bar * 4
+        if t > hi:
+            break
+        before = rms[frame(t - 4 * bar):frame(t)].mean()
+        after = rms[frame(t):frame(t + 2 * bar)].mean() + 1e-6
+        score = before / after - abs(t - 84) / 60
+        if score > best:
+            best, best_t = score, t
+        k += 1
+    return round(best_t, 3)
+
+
 def main(folder):
     index = []
     for sid, title, ko in SONGS:
@@ -275,7 +294,7 @@ def main(folder):
         s = strengths(A, pts)
         out = dict(id=sid, title=title, titleKo=ko, artist="Original Soundtrack",
                    bpm=round(A["bpm"], 2), offset=round(A["phase"], 4), duration=round(A["dur"], 3),
-                   preview=preview_start(A), charts={})
+                   preview=preview_start(A), shortEnd=short_end(A), charts={})
         for di, (dname, cfg) in enumerate(DIFF.items()):
             rng = np.random.default_rng(sum(map(ord, sid)) * 7 + di)
             chosen = pick(pts, s, cfg, A["dur"])
@@ -285,11 +304,11 @@ def main(folder):
             times = [n[0] for n in notes]
             chords = len(times) - len(set(times))
             print(f"{sid:32s} {dname:6s} notes={len(notes):4d} holds={holds:3d} chords={chords:3d} lv={out['charts'][dname]['level']}")
-        print(f"   bpm={A['bpm']:.2f} phase={A['phase']:.3f} grid_err={A['err']*1000:.1f}ms preview={out['preview']}")
+        print(f"   bpm={A['bpm']:.2f} phase={A['phase']:.3f} grid_err={A['err']*1000:.1f}ms preview={out['preview']} short_end={out['shortEnd']}")
         with open(os.path.join(folder, sid + ".json"), "w") as fh:
             json.dump(out, fh, separators=(",", ":"))
         index.append(dict(id=sid, title=title, titleKo=ko, bpm=out["bpm"], duration=out["duration"],
-                          preview=out["preview"], levels={k: v["level"] for k, v in out["charts"].items()}))
+                          preview=out["preview"], shortEnd=out["shortEnd"], levels={k: v["level"] for k, v in out["charts"].items()}))
     with open(os.path.join(folder, "index.json"), "w") as fh:
         json.dump(index, fh, ensure_ascii=False, indent=1)
 

@@ -62,12 +62,17 @@ export class Game {
   }
 
   // ---------- 시작 ----------
-  start(song, diff, buffer) {
+  start(song, diff, buffer, mode = 'full') {
     this.song = song;
     this.diff = diff;
+    this.mode = mode;
     this.buffer = buffer;
     const chart = song.charts[diff];
-    const raw = chart.notes;
+    // 숏 버전: 곡 앞부분만 (한 구절이 끝나는 곳까지) 하고 소리를 줄이며 끝냄
+    const cut = mode === 'short' && song.shortEnd ? song.shortEnd : Infinity;
+    this.cut = cut;
+    this.playLen = cut === Infinity ? song.duration : cut + 3;
+    const raw = chart.notes.filter(([t, , dur]) => t + dur <= cut + 0.01);
     this.notes = raw.map(([t, lane, dur], i) => ({
       i, t, lane, dur, end: t + dur, state: 0, chord: false, missAt: 0, holding: false,
     }));
@@ -87,7 +92,7 @@ export class Game {
     this.lastEnd = this.notes.reduce((m, n) => Math.max(m, n.end), 0);
     this.period = 60 / song.bpm;
     this.offsetBeat = song.offset;
-    const nps = this.notes.length / song.duration;
+    const nps = this.notes.length / Math.min(song.duration, this.playLen);
     this.gaugeGain = 100 / Math.max(20, nps * 28);
 
     this.stats = { perfect: 0, great: 0, good: 0, miss: 0 };
@@ -105,11 +110,12 @@ export class Game {
     audio.resetClock();
     this.startAt = audio.ctx.currentTime + LEAD;
     this.src = audio.playMusic(buffer, this.startAt, 0);
+    if (cut !== Infinity) audio.scheduleFade(this.src, this.startAt + cut + 0.4, 2.6);
     this.active = true;
     this.paused = false;
     this.readyShown = false;
     this.dom.hudSong.textContent = song.title;
-    this.dom.hudDiff.textContent = diff.toUpperCase() + '  LV.' + chart.level;
+    this.dom.hudDiff.textContent = diff.toUpperCase() + '  LV.' + chart.level + (mode === 'short' ? '  ·  SHORT' : '  ·  FULL');
     this.renderLives();
     this.setGauge(0);
     this.endFeverDom();
@@ -291,7 +297,7 @@ export class Game {
     const full = !this.failed && this.stats.miss === 0;
     const allP = full && this.stats.great === 0 && this.stats.good === 0;
     this.onEnd({
-      song: this.song, diff: this.diff, score: this.score, stats: { ...this.stats }, maxCombo: this.maxCombo,
+      song: this.song, diff: this.diff, mode: this.mode, score: this.score, stats: { ...this.stats }, maxCombo: this.maxCombo,
       acc, failed: this.failed, fullCombo: full, allPerfect: allP,
     });
   }
@@ -351,7 +357,7 @@ export class Game {
       if (Math.abs(this.score - this.shownScore) < 3) this.shownScore = this.score;
       this.dom.hudScore.textContent = this.shownScore.toLocaleString('en-US');
     }
-    const prog = Math.max(0, Math.min(1, t / this.song.duration));
+    const prog = Math.max(0, Math.min(1, t / this.playLen));
     this.dom.prog.style.width = (prog * 100).toFixed(2) + '%';
   }
 

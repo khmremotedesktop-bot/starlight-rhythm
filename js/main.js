@@ -20,7 +20,7 @@ const ICONS = {
   'the-final-vanishing': '✨',
 };
 const DIFF_KO = { easy: '쉬움', normal: '보통', hard: '어려움' };
-const DEFAULTS = { speed: 5, offset: 0, bright: 45, hitSound: true, showKeys: true, low: false, bg: 'nebula-sea', song: 0, diff: 'normal' };
+const DEFAULTS = { speed: 5, offset: 0, bright: 45, hitSound: true, showKeys: true, low: false, bg: 'nebula-sea', song: 0, diff: 'normal', mode: 'short' };
 
 const settings = Object.assign({}, DEFAULTS, safeJSON(localStorage.getItem('slr.settings')));
 const qs = new URLSearchParams(location.search);
@@ -97,6 +97,9 @@ async function loadSongs() {
 }
 
 function rankOf(key) { const b = best[key]; return b ? b.rank : ''; }
+// 기록은 숏/롱 따로 (롱은 예전 기록과 같은 이름)
+function bestKey(id, diff, mode = settings.mode) { return id + '|' + diff + (mode === 'short' ? '|short' : ''); }
+function lenOf(s, mode = settings.mode) { return mode === 'short' && s.shortEnd ? s.shortEnd + 3 : s.duration; }
 
 function renderSongList() {
   const list = $('songList');
@@ -104,9 +107,9 @@ function renderSongList() {
   songs.forEach((s, i) => {
     const el = document.createElement('button');
     el.className = 'song' + (i === settings.song ? ' sel' : '');
-    const r = rankOf(s.id + '|' + settings.diff);
+    const r = rankOf(bestKey(s.id, settings.diff));
     el.innerHTML = `<div class="ic">${ICONS[s.id] || '♪'}</div>
-      <div class="tt"><div class="en">${s.title}</div><div class="ko">${s.titleKo}</div></div>
+      <div class="tt"><div class="en">${s.title}</div><div class="ko">${s.titleKo} · ${fmtTime(lenOf(s))}</div></div>
       <div class="best">${r}</div>`;
     el.onclick = () => {
       if (settings.song === i) return startSelected();
@@ -116,7 +119,7 @@ function renderSongList() {
   });
 }
 
-function fmtTime(sec) { const m = Math.floor(sec / 60); const s = Math.round(sec % 60); return `${m}:${String(s).padStart(2, '0')}`; }
+function fmtTime(sec) { const t = Math.round(sec); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; }
 
 function renderPanel() {
   const s = songs[settings.song];
@@ -124,7 +127,16 @@ function renderPanel() {
   $('spIcon').textContent = ICONS[s.id] || '♪';
   $('spTitle').textContent = s.title;
   $('spKo').textContent = s.titleKo;
-  $('spMeta').textContent = `BPM ${Math.round(s.bpm)}  ·  ${fmtTime(s.duration)}`;
+  $('spMeta').textContent = `BPM ${Math.round(s.bpm)}  ·  ${fmtTime(lenOf(s))}`;
+  const modes = $('modes');
+  modes.innerHTML = '';
+  for (const [m, label] of [['short', '숏'], ['full', '롱']]) {
+    const el = document.createElement('button');
+    el.className = 'mode' + (m === settings.mode ? ' sel' : '');
+    el.innerHTML = `${label} <small>${fmtTime(lenOf(s, m))}</small>`;
+    el.onclick = () => { settings.mode = m; saveSettings(); audio.blip(m === 'short' ? 700 : 520); renderPanel(); renderSongList(); };
+    modes.appendChild(el);
+  }
   const diffs = $('diffs');
   diffs.innerHTML = '';
   for (const d of ['easy', 'normal', 'hard']) {
@@ -134,7 +146,7 @@ function renderPanel() {
     el.onclick = () => { settings.diff = d; saveSettings(); audio.blip(660 + ['easy', 'normal', 'hard'].indexOf(d) * 220); renderPanel(); renderSongList(); };
     diffs.appendChild(el);
   }
-  const b = best[s.id + '|' + settings.diff];
+  const b = best[bestKey(s.id, settings.diff)];
   $('spBest').textContent = b ? `BEST  ${b.score.toLocaleString('en-US')}  ·  ${b.rank}  ·  ${b.acc.toFixed(1)}%${b.ap ? '  · ALL PERFECT' : b.fc ? '  · FULL COMBO' : ''}` : 'NO RECORD';
 }
 
@@ -166,10 +178,10 @@ let lastPlay = null;
 async function startSelected() {
   const s = songs[settings.song];
   if (!s) return;
-  await startSong(s.id, settings.diff);
+  await startSong(s.id, settings.diff, settings.mode);
 }
 
-async function startSong(id, diff) {
+async function startSong(id, diff, mode = 'full') {
   stopPreview();
   audio.blip(1200, 0.12);
   $('loading').classList.add('show');
@@ -182,11 +194,11 @@ async function startSong(id, diff) {
       chartCache.set(id, chart);
     }
     const buf = await audio.load(`assets/songs/${id}.mp3`);
-    lastPlay = { id, diff };
+    lastPlay = { id, diff, mode };
     $('loading').classList.remove('show');
     show('game');
     resize();
-    game.start(chart, diff, buf);
+    game.start(chart, diff, buf, mode);
   } catch (e) {
     console.error(e);
     $('loadTxt').textContent = '불러오기에 실패했어요. 다시 시도해 주세요.';
@@ -233,7 +245,7 @@ $('btnRestart').onclick = async () => {
   $('mPause').classList.remove('show');
   game.stop();
   await audio.ctx.resume();
-  if (lastPlay) startSong(lastPlay.id, lastPlay.diff);
+  if (lastPlay) startSong(lastPlay.id, lastPlay.diff, lastPlay.mode);
 };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
 
@@ -251,7 +263,7 @@ function rankFor(r) {
 
 function showResult(r) {
   const rank = rankFor(r);
-  const key = r.song.id + '|' + r.diff;
+  const key = bestKey(r.song.id, r.diff, r.mode);
   const prev = best[key];
   const isNew = !r.failed && (!prev || r.score > prev.score);
   if (isNew) {
@@ -266,7 +278,7 @@ function showResult(r) {
   $('resRank').textContent = rank;
   restartAnim($('resRank'), 'x');
   $('resBadge').textContent = r.allPerfect ? 'ALL PERFECT' : r.fullCombo ? 'FULL COMBO' : '';
-  $('resSong').textContent = `${r.song.title} · ${DIFF_KO[r.diff]} LV.${r.song.charts[r.diff].level}`;
+  $('resSong').textContent = `${r.song.title} · ${r.mode === 'short' ? '숏' : '롱'} · ${DIFF_KO[r.diff]} LV.${r.song.charts[r.diff].level}`;
   $('rP').textContent = r.stats.perfect;
   $('rG').textContent = r.stats.great;
   $('rD').textContent = r.stats.good;
@@ -284,7 +296,7 @@ function showResult(r) {
   step();
   if (!r.failed) for (let i = 0; i < 10; i++) setTimeout(() => fx.burst(Math.random() * W, Math.random() * H * 0.7, ['#ffe39a', '#9ff3ff', '#ff9fe6'][i % 3], 1.4, 1.2), i * 140);
 }
-$('btnRetry').onclick = () => lastPlay && startSong(lastPlay.id, lastPlay.diff);
+$('btnRetry').onclick = () => lastPlay && startSong(lastPlay.id, lastPlay.diff, lastPlay.mode);
 $('btnToSelect').onclick = () => { show('select'); renderSongList(); renderPanel(); playPreview(); };
 
 // ---------- 타이틀 ----------
