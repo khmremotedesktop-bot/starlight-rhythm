@@ -36,6 +36,9 @@
     <header class="sel-top">
       <div class="sel-title"><span class="en">SELECT MUSIC</span><span class="ko">곡 고르기</span></div>
       <div class="sel-tools">
+        <button class="dia-chip" id="diaChip" aria-label="상점">💎 <b id="diaCount">0</b></button>
+        <button class="chip hot" id="btnGacha">🎁 뽑기</button>
+        <button class="chip hot" id="btnShop">🛍 상점</button>
         <button class="chip" id="btnBg">🌌 배경</button>
         <button class="chip" id="btnSettings">⚙ 설정</button>
         <button class="chip" id="btnFull">⛶ 전체화면</button>
@@ -51,6 +54,7 @@
         <div class="modes" id="modes"></div>
         <div class="diffs" id="diffs"></div>
         <div class="sp-best" id="spBest"></div>
+        <div class="equip" id="equip"></div>
         <button class="play-btn" id="btnPlay">START <span>▶</span></button>
       </div>
     </div>
@@ -62,6 +66,7 @@
     <div class="hud-left">
       <div class="hud-song" id="hudSong"></div>
       <div class="hud-diff" id="hudDiff"></div>
+      <div class="hud-items" id="hudItems"></div>
     </div>
     <div class="hud-lives" id="hudLives"></div>
     <div class="hud-right">
@@ -87,6 +92,7 @@
         <div class="res-song" id="resSong"></div>
         <div class="res-score" id="resScore">0</div>
         <div class="res-new" id="resNew">NEW RECORD!</div>
+        <div class="res-dia" id="resDia"></div>
         <div class="res-grid">
           <div class="rp">PERFECT<b id="rP">0</b></div>
           <div class="rg">GREAT<b id="rG">0</b></div>
@@ -109,6 +115,35 @@
       <h2>배경 고르기 <small>우주 배경 5종</small></h2>
       <div class="bg-grid" id="bgGrid"></div>
       <div class="row-end"><button class="btn" data-close>확인</button></div>
+    </div>
+  </div>
+
+  <!-- 상점 -->
+  <div class="modal" id="mShop">
+    <div class="panel wide shop">
+      <div class="shop-head">
+        <h2>별빛 상점</h2>
+        <div class="dia-chip big">💎 <b id="shopDia">0</b></div>
+      </div>
+      <div class="tabs" id="shopTabs">
+        <button data-tab="gacha" class="sel">🎁 별빛 뽑기</button>
+        <button data-tab="buy">🛍 아이템 사기</button>
+        <button data-tab="bag">🎒 내 가방</button>
+      </div>
+      <div class="shop-body" id="shopBody"></div>
+      <div class="row-end"><button class="btn" data-close>닫기</button></div>
+    </div>
+  </div>
+
+  <!-- 뽑기 연출 -->
+  <div class="modal" id="mGacha">
+    <div class="gacha-stage">
+      <div class="gacha-orb" id="gachaOrb">✦</div>
+      <div class="gacha-cards" id="gachaCards"></div>
+      <div class="gacha-btns" id="gachaBtns">
+        <button class="btn ghost" id="gachaAgain">한 번 더</button>
+        <button class="btn" id="gachaOk">확인</button>
+      </div>
     </div>
   </div>
 

@@ -2,6 +2,7 @@
 import { audio } from './audio.js';
 import { FX } from './fx.js';
 import { Game, KEYMAP, restartAnim } from './game.js';
+import { ITEMS, ITEM_ORDER, RARITY, JACKPOT, GACHA_ONE, GACHA_TEN, wallet, count, useItem, buy, gacha, reward } from './economy.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -19,7 +20,8 @@ const ICONS = {
   'seven-cards-down': '🃏',
   'the-final-vanishing': '✨',
 };
-const DIFF_KO = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const DIFF_KO = { easy: '쉬움', normal: '보통', hard: '어려움', vhard: '매우 어려움' };
+const DIFFS = ['easy', 'normal', 'hard', 'vhard'];
 const DEFAULTS = { speed: 5, offset: 0, bright: 45, hitSound: true, showKeys: true, low: false, bg: 'nebula-sea', song: 0, diff: 'normal', mode: 'short', visualLead: 30 };
 
 const settings = Object.assign({}, DEFAULTS, safeJSON(localStorage.getItem('slr.settings')));
@@ -139,14 +141,17 @@ function renderPanel() {
   }
   const diffs = $('diffs');
   diffs.innerHTML = '';
-  for (const d of ['easy', 'normal', 'hard']) {
+  if (!s.levels[settings.diff]) settings.diff = 'normal';
+  for (const d of DIFFS) {
+    if (!s.levels[d]) continue;
     const el = document.createElement('button');
     el.className = `diff ${d}` + (d === settings.diff ? ' sel' : '');
     el.innerHTML = `${DIFF_KO[d]}<b>LV.${s.levels[d]}</b>`;
-    el.onclick = () => { settings.diff = d; saveSettings(); audio.blip(660 + ['easy', 'normal', 'hard'].indexOf(d) * 220); renderPanel(); renderSongList(); };
+    el.onclick = () => { settings.diff = d; saveSettings(); audio.blip(660 + DIFFS.indexOf(d) * 220); renderPanel(); renderSongList(); };
     diffs.appendChild(el);
   }
   const b = best[bestKey(s.id, settings.diff)];
+  renderEquip();
   $('spBest').textContent = b ? `BEST  ${b.score.toLocaleString('en-US')}  ·  ${b.rank}  ·  ${b.acc.toFixed(1)}%${b.ap ? '  · ALL PERFECT' : b.fc ? '  · FULL COMBO' : ''}` : 'NO RECORD';
 }
 
@@ -178,10 +183,59 @@ let lastPlay = null;
 async function startSelected() {
   const s = songs[settings.song];
   if (!s) return;
-  await startSong(s.id, settings.diff, settings.mode);
+  // 고른 아이템을 이번 판에 사용 (하나씩 줄어요)
+  const items = {};
+  for (const id of equipped) if (useItem(id)) items[id] = true;
+  equipped.clear();
+  saveWalletAndRender();
+  await startSong(s.id, settings.diff, settings.mode, items);
 }
 
-async function startSong(id, diff, mode = 'full') {
+// ---------- 아이템 장착 ----------
+const equipped = new Set();
+function renderEquip() {
+  const box = $('equip');
+  box.innerHTML = '';
+  const owned = ITEM_ORDER.filter((id) => count(id) > 0);
+  for (const id of [...equipped]) if (!count(id)) equipped.delete(id);
+  if (!owned.length) {
+    box.innerHTML = '<div class="eq-empty">아이템이 없어요 · <button id="eqShop">상점에서 구하기</button></div>';
+    $('eqShop').onclick = () => openShop('gacha');
+    return;
+  }
+  const lbl = document.createElement('div');
+  lbl.className = 'lbl';
+  lbl.textContent = '이번 판에 쓸 아이템 고르기';
+  box.appendChild(lbl);
+  for (const id of owned) {
+    const it = ITEMS[id];
+    const el = document.createElement('button');
+    el.className = 'eq' + (equipped.has(id) ? ' on' : '');
+    el.title = it.desc;
+    el.innerHTML = `${it.icon} ${it.name} <i>×${count(id)}</i>`;
+    el.onclick = () => {
+      if (equipped.has(id)) equipped.delete(id);
+      else {
+        equipped.add(id);
+        if (id === 'card') equipped.delete('rainbow');
+        if (id === 'rainbow') equipped.delete('card');
+      }
+      audio.blip(equipped.has(id) ? 1100 : 600);
+      renderEquip();
+    };
+    box.appendChild(el);
+  }
+}
+
+function renderWallet() {
+  $('diaCount').textContent = wallet.dia.toLocaleString('en-US');
+  $('shopDia').textContent = wallet.dia.toLocaleString('en-US');
+}
+function saveWalletAndRender() { renderWallet(); }
+function bumpDia() { renderWallet(); restartAnim($('diaChip'), 'bump'); }
+renderWallet();
+
+async function startSong(id, diff, mode = 'full', items = {}) {
   stopPreview();
   audio.blip(1200, 0.12);
   $('loading').classList.add('show');
@@ -194,11 +248,13 @@ async function startSong(id, diff, mode = 'full') {
       chartCache.set(id, chart);
     }
     const buf = await audio.load(`assets/songs/${id}.mp3`);
-    lastPlay = { id, diff, mode };
+    lastPlay = { id, diff, mode, items };
     $('loading').classList.remove('show');
     show('game');
     resize();
-    game.start(chart, diff, buf, mode);
+    game.start(chart, diff, buf, mode, items);
+    const hi = $('hudItems');
+    hi.innerHTML = Object.keys(items).filter((k) => k !== 'auto').map((k) => ITEMS[k].icon).join('') + (items.auto ? '<span class="auto">AUTO PLAY</span>' : '');
   } catch (e) {
     console.error(e);
     $('loadTxt').textContent = '불러오기에 실패했어요. 다시 시도해 주세요.';
@@ -245,7 +301,7 @@ $('btnRestart').onclick = async () => {
   $('mPause').classList.remove('show');
   game.stop();
   await audio.ctx.resume();
-  if (lastPlay) startSong(lastPlay.id, lastPlay.diff, lastPlay.mode);
+  if (lastPlay) startSong(lastPlay.id, lastPlay.diff, lastPlay.mode, lastPlay.items);
 };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
 
@@ -263,16 +319,19 @@ function rankFor(r) {
 
 function showResult(r) {
   const rank = rankFor(r);
+  r.rank = rank;
+  const items = (lastPlay && lastPlay.items) || {};
   const key = bestKey(r.song.id, r.diff, r.mode);
   const prev = best[key];
-  const isNew = !r.failed && (!prev || r.score > prev.score);
+  // 오토 플레이 점수는 기록에 남기지 않아요
+  const isNew = !r.failed && !items.auto && (!prev || r.score > prev.score);
   if (isNew) {
     best[key] = { score: r.score, rank, acc: r.acc, fc: r.fullCombo, ap: r.allPerfect };
     localStorage.setItem('slr.best', JSON.stringify(best));
   }
   show('result');
   const head = $('resHead');
-  head.textContent = r.failed ? 'MISSION FAILED' : 'STAGE CLEAR';
+  head.textContent = r.failed ? 'MISSION FAILED' : items.auto ? 'AUTO PLAY CLEAR' : 'STAGE CLEAR';
   head.classList.toggle('fail', r.failed);
   restartAnim(head, 'x');
   $('resRank').textContent = rank;
@@ -286,6 +345,12 @@ function showResult(r) {
   $('rC').textContent = r.maxCombo;
   $('rA').textContent = r.acc.toFixed(1) + '%';
   $('resNew').classList.toggle('on', isNew);
+  // 다이아 보상
+  const rw = reward(r, items);
+  const box = $('resDia');
+  box.innerHTML = rw.lines.map(([t, n], i) => `<div class="ln" style="animation-delay:${0.5 + i * 0.25}s"><span>${t}</span><b>+${n} 💎</b></div>`).join('')
+    + `<div class="tot" style="animation-delay:${0.6 + rw.lines.length * 0.25}s"><span>받은 다이아</span><b>+${rw.total} 💎</b></div>`;
+  setTimeout(() => { audio.blip(1500, 0.2, 0.3); bumpDia(); }, (0.6 + rw.lines.length * 0.25) * 1000);
   const el = $('resScore');
   const t0 = performance.now();
   const step = () => {
@@ -296,7 +361,14 @@ function showResult(r) {
   step();
   if (!r.failed) for (let i = 0; i < 10; i++) setTimeout(() => fx.burst(Math.random() * W, Math.random() * H * 0.7, ['#ffe39a', '#9ff3ff', '#ff9fe6'][i % 3], 1.4, 1.2), i * 140);
 }
-$('btnRetry').onclick = () => lastPlay && startSong(lastPlay.id, lastPlay.diff, lastPlay.mode);
+$('btnRetry').onclick = () => {
+  if (!lastPlay) return;
+  // 다시 하기: 같은 아이템이 남아 있으면 또 사용
+  const items = {};
+  for (const id of Object.keys(lastPlay.items || {})) if (useItem(id)) items[id] = true;
+  renderWallet();
+  startSong(lastPlay.id, lastPlay.diff, lastPlay.mode, items);
+};
 $('btnToSelect').onclick = () => { show('select'); renderSongList(); renderPanel(); playPreview(); };
 
 // ---------- 타이틀 ----------
@@ -316,6 +388,81 @@ $('btnFull').onclick = () => {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else goFull();
 };
 $('btnPlay').onclick = startSelected;
+
+// ---------- 상점 · 뽑기 ----------
+let shopTab = 'gacha';
+function openShop(tab) { shopTab = tab || shopTab; renderShop(); $('mShop').classList.add('show'); }
+$('btnShop').onclick = () => openShop('buy');
+$('btnGacha').onclick = () => openShop('gacha');
+$('diaChip').onclick = () => openShop('buy');
+$('shopTabs').querySelectorAll('button').forEach((b) => (b.onclick = () => { shopTab = b.dataset.tab; audio.blip(800); renderShop(); }));
+
+function itemCard(id, action) {
+  const it = ITEMS[id];
+  const rc = RARITY[it.rarity];
+  return `<div class="item-card" style="--rc:${rc.color}"><div class="ic">${it.icon}</div>
+    <div><div class="nm">${it.name}<small>${rc.name}</small></div><div class="ds">${it.desc}</div></div>
+    <div class="act">${action}</div></div>`;
+}
+
+function renderShop() {
+  renderWallet();
+  $('shopTabs').querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.tab === shopTab));
+  const body = $('shopBody');
+  if (shopTab === 'gacha') {
+    body.innerHTML = `<div class="gacha-box">
+      <div class="gacha-art">🌠</div>
+      <div>별빛 상자를 열면 아이템이 랜덤으로 나와요!</div>
+      <div class="gacha-btns-row">
+        <button class="gbtn" id="g1" ${wallet.dia < GACHA_ONE ? 'disabled' : ''}>1번 뽑기<small>💎 ${GACHA_ONE}</small></button>
+        <button class="gbtn ten" id="g10" ${wallet.dia < GACHA_TEN ? 'disabled' : ''}>11번 뽑기 (1번 덤!)<small>💎 ${GACHA_TEN} · 레어 이상 1개 보장</small></button>
+      </div>
+      <div class="gacha-rates">일반 55% (생명의 별 · 별빛 방패 · 스타 부스터) · 레어 33% (점수 카드 · 깃털 판정 · 다이아 부스터)<br>
+      에픽 9% (오토 플레이) · 전설 3% (무지개 카드 · 다이아 대박 100개)</div></div>`;
+    $('g1').onclick = () => doGacha(1);
+    $('g10').onclick = () => doGacha(10);
+  } else if (shopTab === 'buy') {
+    body.innerHTML = '<div class="item-grid">' + ITEM_ORDER.filter((id) => ITEMS[id].price).map((id) =>
+      itemCard(id, `<button class="buy" data-buy="${id}" ${wallet.dia < ITEMS[id].price ? 'disabled' : ''}>💎 ${ITEMS[id].price}</button><div class="own">가진 개수 ${count(id)}</div>`)).join('') + '</div>';
+    body.querySelectorAll('[data-buy]').forEach((b) => (b.onclick = () => {
+      if (buy(b.dataset.buy)) { audio.blip(1300, 0.12); bumpDia(); renderShop(); renderEquip(); }
+    }));
+  } else {
+    const owned = ITEM_ORDER.filter((id) => count(id) > 0);
+    body.innerHTML = owned.length
+      ? '<div class="item-grid">' + owned.map((id) => itemCard(id, `<div class="cnt">×${count(id)}</div>`)).join('') + '</div>'
+        + '<p class="gacha-rates" style="text-align:center;margin-top:2vh">곡 선택 화면의 START 위에서 이번 판에 쓸 아이템을 골라요.</p>'
+      : '<p style="text-align:center;opacity:.75;margin-top:8vh">아직 아이템이 없어요. 뽑기나 아이템 사기에서 구해 보세요!</p>';
+  }
+}
+
+let lastGacha = 1;
+async function doGacha(n) {
+  const got = gacha(n);
+  if (!got) return;
+  lastGacha = n;
+  renderWallet();
+  const m = $('mGacha'), orb = $('gachaOrb'), cards = $('gachaCards'), btns = $('gachaBtns');
+  cards.innerHTML = ''; btns.classList.remove('show');
+  m.classList.add('show');
+  restartAnim(orb, 'go');
+  audio.swoosh();
+  await wait(1050);
+  orb.classList.remove('go');
+  got.forEach((id, i) => {
+    const it = id === 'jackpot' ? JACKPOT : ITEMS[id];
+    const el = document.createElement('div');
+    el.className = 'gcard' + (it.rarity === 'legend' ? ' legend' : '');
+    el.style.setProperty('--rc', RARITY[it.rarity].color);
+    el.style.animationDelay = i * 0.12 + 's';
+    el.innerHTML = `<div class="ic">${it.icon}</div><div class="nm">${it.name}</div><div class="rr">${RARITY[it.rarity].name}</div>`;
+    cards.appendChild(el);
+    setTimeout(() => audio.blip(it.rarity === 'legend' ? 1800 : it.rarity === 'epic' ? 1500 : 1000, 0.1, 0.2), i * 120);
+  });
+  setTimeout(() => { btns.classList.add('show'); $('gachaAgain').disabled = wallet.dia < (lastGacha === 1 ? GACHA_ONE : GACHA_TEN); }, got.length * 120 + 400);
+}
+$('gachaOk').onclick = () => { $('mGacha').classList.remove('show'); bumpDia(); renderShop(); renderEquip(); };
+$('gachaAgain').onclick = () => doGacha(lastGacha);
 
 // ---------- 모달 ----------
 document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => b.closest('.modal').classList.remove('show')));
@@ -388,7 +535,7 @@ $('calibOk').onclick = () => {
 // ---------- 입력 ----------
 function isUI(target) { return target.closest && target.closest('button, .modal.show, input, label'); }
 window.addEventListener('pointerdown', (e) => {
-  if (screen !== 'game' || !game.active || isUI(e.target)) return;
+  if (screen !== 'game' || !game.active || isUI(e.target) || game.autoItem) return;
   e.preventDefault();
   const lane = game.laneFromX(e.clientX);
   game.pointerLane.set(e.pointerId, lane);
@@ -408,14 +555,13 @@ window.addEventListener('keydown', (e) => {
   if (screen === 'game') {
     if (e.code === 'Escape') { if (game.paused) resumeGame(); else pauseGame(); return; }
     const lane = KEYMAP[e.code];
-    if (lane !== undefined && !e.repeat) { e.preventDefault(); game.press(lane, e.timeStamp || performance.now()); }
+    if (lane !== undefined && !e.repeat && !game.autoItem) { e.preventDefault(); game.press(lane, e.timeStamp || performance.now()); }
   } else if (screen === 'select') {
     if (e.code === 'ArrowDown' || e.code === 'ArrowUp') {
       settings.song = (settings.song + (e.code === 'ArrowDown' ? 1 : songs.length - 1)) % songs.length;
       saveSettings(); renderSongList(); renderPanel(); playPreview();
     } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
-      const ds = ['easy', 'normal', 'hard'];
-      settings.diff = ds[(ds.indexOf(settings.diff) + (e.code === 'ArrowRight' ? 1 : 2)) % 3];
+      settings.diff = DIFFS[(DIFFS.indexOf(settings.diff) + (e.code === 'ArrowRight' ? 1 : 3)) % 4];
       saveSettings(); renderSongList(); renderPanel();
     } else if (e.code === 'Enter') startSelected();
   } else if (screen === 'title' && (e.code === 'Enter' || e.code === 'Space')) {
@@ -425,7 +571,7 @@ window.addEventListener('keydown', (e) => {
   }
 });
 window.addEventListener('keyup', (e) => {
-  if (screen !== 'game') return;
+  if (screen !== 'game' || game.autoItem) return;
   const lane = KEYMAP[e.code];
   if (lane !== undefined) game.release(lane, e.timeStamp || performance.now());
 });

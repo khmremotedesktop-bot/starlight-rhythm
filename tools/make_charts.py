@@ -29,6 +29,7 @@ DIFF = {
     "easy": dict(sub=2, nps=1.55, min_gap=0.36, chord=0.05, hold=0.10, hold_gap_beats=2.5, jack_gap=0.6),
     "normal": dict(sub=2, nps=2.9, min_gap=0.19, chord=0.09, hold=0.12, hold_gap_beats=2.0, jack_gap=0.3),
     "hard": dict(sub=4, nps=5.0, min_gap=0.095, chord=0.10, hold=0.14, hold_gap_beats=1.5, jack_gap=0.2),
+    "vhard": dict(sub=4, nps=7.0, min_gap=0.095, chord=0.17, hold=0.16, hold_gap_beats=1.2, jack_gap=0.2),
 }
 
 

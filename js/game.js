@@ -9,7 +9,7 @@ const FEVER_COLOR = '#ffe39a';
 const WIN = { perfect: 0.07, great: 0.115, good: 0.155, early: 0.19 };
 const BASE = { perfect: 1000, great: 700, good: 300, miss: 0 };
 const ACC = { perfect: 1, great: 0.7, good: 0.3, miss: 0 };
-const MAX_MISS = 10;
+const MAX_MISS = 10; // 기본 목숨 (생명의 별 아이템이면 15)
 const FEVER_TIME = 15;
 const LEAD = 2.4;
 const KEY_LABEL = ['D', 'F', 'J', 'K'];
@@ -62,7 +62,15 @@ export class Game {
   }
 
   // ---------- 시작 ----------
-  start(song, diff, buffer, mode = 'full') {
+  start(song, diff, buffer, mode = 'full', items = {}) {
+    // 아이템 효과
+    this.items = items;
+    this.autoItem = !!items.auto;
+    this.maxMiss = MAX_MISS + (items.life ? 5 : 0);
+    this.shieldLeft = items.shield ? 3 : 0;
+    this.scoreMul = items.rainbow ? 2 : items.card ? 1.5 : 1;
+    const jw = items.feather ? 1.5 : 1;
+    this.win = { perfect: WIN.perfect * jw, great: WIN.great * jw, good: WIN.good * jw, early: WIN.early * jw };
     this.song = song;
     this.diff = diff;
     this.mode = mode;
@@ -93,7 +101,7 @@ export class Game {
     this.period = 60 / song.bpm;
     this.offsetBeat = song.offset;
     const nps = this.notes.length / Math.min(song.duration, this.playLen);
-    this.gaugeGain = 100 / Math.max(20, nps * 28);
+    this.gaugeGain = (100 / Math.max(20, nps * 28)) * (items.star ? 2 : 1);
 
     this.stats = { perfect: 0, great: 0, good: 0, miss: 0 };
     this.score = 0; this.shownScore = 0;
@@ -115,7 +123,7 @@ export class Game {
     this.paused = false;
     this.readyShown = false;
     this.dom.hudSong.textContent = song.title;
-    this.dom.hudDiff.textContent = diff.toUpperCase() + '  LV.' + chart.level + (mode === 'short' ? '  ·  SHORT' : '  ·  FULL');
+    this.dom.hudDiff.textContent = (diff === 'vhard' ? 'VERY HARD' : diff.toUpperCase()) + '  LV.' + chart.level + (mode === 'short' ? '  ·  SHORT' : '  ·  FULL');
     this.renderLives();
     this.setGauge(0);
     this.endFeverDom();
@@ -144,18 +152,18 @@ export class Game {
     let cand = null;
     for (let k = this.laneIdx[lane]; k < q.length; k++) {
       const n = q[k];
-      if (n.t > t + WIN.early) break;
+      if (n.t > t + this.win.early) break;
       if (n.state !== 0) continue;
-      if (n.t < t - WIN.good) continue;
+      if (n.t < t - this.win.good) continue;
       cand = n; break;
     }
     if (!cand) { this.laneColor[lane] = '#ffffff'; return; }
     const diff = t - cand.t;
     const ad = Math.abs(diff);
     let kind;
-    if (ad <= WIN.perfect) kind = 'perfect';
-    else if (ad <= WIN.great) kind = 'great';
-    else if (ad <= WIN.good) kind = 'good';
+    if (ad <= this.win.perfect) kind = 'perfect';
+    else if (ad <= this.win.great) kind = 'great';
+    else if (ad <= this.win.good) kind = 'good';
     else kind = 'miss';
     if (kind === 'miss') {
       cand.state = 3; cand.missAt = t;
@@ -202,17 +210,24 @@ export class Game {
     const now = performance.now();
     this.stats[kind]++;
     this.addAcc(ACC[kind]);
+    if (kind === 'miss' && this.shieldLeft > 0) {
+      // 별빛 방패: 목숨과 콤보를 지켜 줌
+      this.shieldLeft--;
+      this.popup = { kind: 'guard', at: now, fs: '' };
+      this.renderLives();
+      return;
+    }
     if (kind === 'miss') {
       this.combo = 0;
       this.misses++;
       if (!this.fever) this.setGauge(this.gauge - 8);
       this.renderLives();
-      if (this.misses >= MAX_MISS) this.fail();
+      if (this.misses >= this.maxMiss) this.fail();
     } else {
       this.combo++;
       this.comboBump = 1;
       if (this.combo > this.maxCombo) this.maxCombo = this.combo;
-      const mul = this.fever ? 2 : 1;
+      const mul = (this.fever ? 2 : 1) * this.scoreMul;
       this.score += Math.round(BASE[kind] * (1 + Math.min(this.combo, 200) / 400) * mul);
       if (!this.fever) {
         const gain = { perfect: 1, great: 0.7, good: 0.25 }[kind] * this.gaugeGain;
@@ -269,12 +284,14 @@ export class Game {
   }
 
   renderLives() {
-    const left = MAX_MISS - this.misses;
+    const max = this.maxMiss || MAX_MISS;
+    const left = max - this.misses;
     const el = this.dom.hudLives;
-    if (el.children.length !== MAX_MISS) {
+    if (el.children.length !== max) {
       el.innerHTML = '';
-      for (let i = 0; i < MAX_MISS; i++) { const s = document.createElement('span'); s.textContent = '★'; el.appendChild(s); }
+      for (let i = 0; i < max; i++) { const s = document.createElement('span'); s.textContent = '★'; el.appendChild(s); }
     }
+    el.dataset.shield = this.shieldLeft ? '🛡️'.repeat(this.shieldLeft) : '';
     [...el.children].forEach((s, i) => s.classList.toggle('off', i >= left));
     el.classList.toggle('danger', left <= 3);
   }
@@ -318,14 +335,14 @@ export class Game {
     this.t = t;
     if (!this.readyShown && t > -0.55) { this.readyShown = true; this.showCount('GO!'); }
 
-    if (!this.finished && this.settings.auto) this.autoPlay(t, now);
+    if (!this.finished && (this.settings.auto || this.autoItem)) this.autoPlay(t, now);
     if (!this.finished) {
       for (let lane = 0; lane < 4; lane++) {
         const q = this.lanes[lane];
         let k = this.laneIdx[lane];
         while (k < q.length) {
           const n = q[k];
-          if (n.state === 0 && t > n.t + WIN.good) {
+          if (n.state === 0 && t > n.t + this.win.good) {
             n.state = 3; n.missAt = t;
             if (n.dur > 0) this.addAcc(0);
             this.judge('miss', lane, 0, n);
@@ -796,7 +813,7 @@ export class Game {
           fill.addColorStop(0, '#8ff1ff');
           fill.addColorStop(Math.min(0.95, 0.2 + sh * 0.6), '#ffffff');
           fill.addColorStop(1, '#ff9fe6');
-        } else fill = { great: '#7fdcff', good: '#8dffbf', miss: '#ff7290' }[p.kind];
+        } else fill = { great: '#7fdcff', good: '#8dffbf', miss: '#ff7290', guard: '#ffd86b' }[p.kind];
         g.lineWidth = Math.max(3, fs * 0.08);
         g.strokeStyle = 'rgba(10,6,30,0.85)';
         g.strokeText(label, cx, y);
